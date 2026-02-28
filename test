@@ -1,0 +1,225 @@
+
+import React, { useState, useEffect, useMemo } from 'react';
+import { Lock, Unlock, Eye, EyeOff, Music, ClipboardList, Info, AlertCircle, RefreshCw } from 'lucide-react';
+
+// --- CONFIGURATION ---
+// To get your CSV URL: 
+// 1. In Google Sheets: File > Share > Publish to web.
+// 2. Select 'Entire Document' (or your specific sheet) and 'Comma-separated values (.csv)'.
+// 3. Paste that URL here.
+const DEFAULT_SHEET_CSV_URL = ""; 
+const ADMIN_PASSWORD = "admin123"; // Change this for your site
+
+const App = () => {
+  const [rawData, setRawData] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [passwordInput, setPasswordInput] = useState("");
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [showRawColumn, setShowRawColumn] = useState(false);
+
+  // Fetch data from Google Sheets
+  const fetchData = async () => {
+    if (!DEFAULT_SHEET_CSV_URL) {
+      setError("Please provide a Google Sheets CSV URL in the code.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch(DEFAULT_SHEET_CSV_URL);
+      if (!response.ok) throw new Error("Failed to fetch sheet data");
+      const csvText = await response.text();
+      
+      // Basic CSV Parser
+      const rows = csvText.split('\n').filter(row => row.trim() !== "");
+      const parsed = rows.map((row, index) => {
+        // Simple split by comma (note: doesn't handle commas inside quotes)
+        const columns = row.split(',');
+        return {
+          id: index,
+          song: columns[0]?.trim() || "Untitled Song",
+          meta: columns.slice(1).join(', ').trim() // Everything after first column
+        };
+      });
+      
+      setRawData(parsed);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (DEFAULT_SHEET_CSV_URL) fetchData();
+  }, []);
+
+  // Logic for grouping: 6 per group
+  // Requirement 2: "If a previous group was inserted an item, the last one goes to next"
+  // This is handled naturally by slicing the flat array into chunks of 6.
+  const groups = useMemo(() => {
+    const result = [];
+    for (let i = 0; i < rawData.length; i += 6) {
+      result.push({
+        id: (i / 6) + 1,
+        items: rawData.slice(i, i + 6)
+      });
+    }
+    return result;
+  }, [rawData]);
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    if (passwordInput === ADMIN_PASSWORD) {
+      setIsAdmin(true);
+      setPasswordInput("");
+    } else {
+      alert("Incorrect password");
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 p-4 md:p-8 font-sans text-slate-900">
+      <div className="max-w-6xl mx-auto">
+        
+        {/* Header */}
+        <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+          <div>
+            <h1 className="text-3xl font-bold flex items-center gap-2">
+              <Music className="text-blue-600" /> Song Queue Manager
+            </h1>
+            <p className="text-slate-500">Live groupings from Google Sheets (6 per group)</p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button 
+              onClick={fetchData}
+              className="p-2 hover:bg-slate-200 rounded-full transition-colors"
+              title="Refresh Data"
+            >
+              <RefreshCw className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            
+            {!isAdmin ? (
+              <form onSubmit={handleLogin} className="flex gap-2">
+                <input 
+                  type="password" 
+                  placeholder="Admin Password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  className="border rounded px-3 py-1 text-sm focus:ring-2 ring-blue-500 outline-none"
+                />
+                <button type="submit" className="bg-slate-800 text-white px-4 py-1 rounded text-sm hover:bg-slate-700 flex items-center gap-1">
+                  <Lock size={14} /> Login
+                </button>
+              </form>
+            ) : (
+              <div className="flex items-center gap-3 bg-blue-50 border border-blue-200 px-4 py-1 rounded text-sm">
+                <span className="text-blue-700 font-medium flex items-center gap-1">
+                  <Unlock size={14} /> Admin Mode
+                </span>
+                <button 
+                  onClick={() => setIsAdmin(false)}
+                  className="text-slate-500 hover:text-red-500 underline"
+                >
+                  Logout
+                </button>
+              </div>
+            )}
+          </div>
+        </header>
+
+        {error && (
+          <div className="bg-red-50 border border-red-200 text-red-700 p-4 rounded-lg mb-6 flex items-start gap-3">
+            <AlertCircle className="shrink-0" />
+            <div>
+              <p className="font-bold">Connection Error</p>
+              <p className="text-sm">{error}</p>
+              <p className="text-xs mt-2 underline cursor-help">Note: Make sure your Sheet is "Published to Web" as a CSV.</p>
+            </div>
+          </div>
+        )}
+
+        {/* Group Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {groups.map((group) => (
+            <div key={group.id} className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+              <div className="bg-slate-800 text-white px-4 py-2 flex justify-between items-center">
+                <span className="font-bold uppercase tracking-wider text-xs">Group</span>
+                <span className="text-xl font-black">{group.id}</span>
+              </div>
+              <ul className="divide-y divide-slate-100">
+                {group.items.map((item, idx) => (
+                  <li key={item.id} className="p-3 flex items-center gap-3 hover:bg-blue-50 transition-colors">
+                    <span className="text-slate-300 font-mono text-xs">{idx + 1}</span>
+                    <span className="flex-1 font-medium">{item.song}</span>
+                  </li>
+                ))}
+                {/* Fill empty spots if group < 6 */}
+                {[...Array(6 - group.items.length)].map((_, i) => (
+                  <li key={`empty-${i}`} className="p-3 text-slate-200 italic text-sm">
+                    Empty slot
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+
+        {/* Admin Secret Area */}
+        {isAdmin && (
+          <div className="mt-12 bg-white border-2 border-dashed border-blue-200 rounded-2xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold flex items-center gap-2">
+                <ClipboardList className="text-blue-600" /> Raw Admin Data
+              </h2>
+              <button 
+                onClick={() => setShowRawColumn(!showRawColumn)}
+                className="text-sm flex items-center gap-1 text-slate-600 hover:text-blue-600"
+              >
+                {showRawColumn ? <EyeOff size={16} /> : <Eye size={16} />}
+                {showRawColumn ? "Hide Metadata" : "Show Metadata"}
+              </button>
+            </div>
+            
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200">
+                    <th className="py-2 px-4">Index</th>
+                    <th className="py-2 px-4">Song Name</th>
+                    {showRawColumn && <th className="py-2 px-4 bg-yellow-50">Private Metadata</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rawData.map((item, idx) => (
+                    <tr key={item.id} className="hover:bg-slate-50">
+                      <td className="py-2 px-4 text-slate-400">#{idx + 1}</td>
+                      <td className="py-2 px-4 font-medium">{item.song}</td>
+                      {showRawColumn && (
+                        <td className="py-2 px-4 bg-yellow-50 text-slate-600 italic">
+                          {item.meta || <span className="text-slate-300">No extra info</span>}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && rawData.length === 0 && !error && (
+          <div className="text-center py-20 text-slate-400">
+            <Info className="mx-auto mb-2" size={48} />
+            <p>No songs found in the queue.</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default App;
